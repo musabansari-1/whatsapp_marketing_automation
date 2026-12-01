@@ -984,13 +984,19 @@ _SHORT_REPLY_CHARS = 40
 def _retrieval_query(question: str, campaign: LastCampaign | None) -> str:
     """Search the knowledge base for a short reply in the light of the campaign it answers.
 
-    "I'm Interested" alone matches every campaign's guidance equally; with the template
-    name added, retrieval finds the scripts written for the offer the customer saw.
+    "I'm Interested" alone matches every campaign's guidance equally. KB scripts open
+    with '<template> — reply to the "<Button>" button. Template <template>, button
+    <Button>', so the query repeats that line with the exact template name. On
+    1 December 2026 a query that led with the bare button phrase and spelled the name
+    with spaces sent a "Visit Social Media" tap the 11 Nov campaign's links. The name
+    with spaces stays too, for documents that write the topic in words.
     """
     if campaign is None or len(question.strip()) > _SHORT_REPLY_CHARS:
         return question
-    topic = campaign.template_name.replace("_", " ")
-    return f'Reply to the "{question.strip()}" button\n{question}\n{topic}'
+    name = campaign.template_name
+    label = question.strip()
+    topic = name.replace("_", " ")
+    return f'{name} — reply to the "{label}" button. Template {name}, button {label}\n{topic}'
 
 
 def _history_messages(history: list[Any]) -> list[LLMMessage]:
