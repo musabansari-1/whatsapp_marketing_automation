@@ -332,6 +332,17 @@ def with_campaign_context(
             "from earlier conversations.",
         ]
     )
+    if template_name:
+        lines.extend(
+            [
+                "",
+                f"Use only a script written for template {template_name}. Scripts for",
+                "other templates often have the same button labels (Interested, Register,",
+                "Visit Social Media); never send another template's script or its links,",
+                "even when it looks relevant. If no script for this template and button",
+                "is in the knowledge provided, answer briefly in your own words instead.",
+            ]
+        )
     prompt = system_prompt.rstrip()
     block = "\n".join(lines)
     return f"{prompt}\n\n{block}" if prompt else block

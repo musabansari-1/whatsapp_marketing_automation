@@ -38,8 +38,18 @@ def test_no_body_leaves_prompt_unchanged() -> None:
 
 def test_button_tap_is_searched_with_the_campaign_topic() -> None:
     assert _retrieval_query("I'm Interested", POD) == (
-        "Reply to the \"I'm Interested\" button\nI'm Interested\nlifeherba wellness pod studio"
+        'lifeherba_wellness_pod_studio — reply to the "I\'m Interested" button. '
+        "Template lifeherba_wellness_pod_studio, button I'm Interested\n"
+        "lifeherba wellness pod studio"
     )
+
+
+def test_campaign_block_forbids_other_templates_scripts() -> None:
+    text = with_campaign_context(
+        "Base prompt.", template_name=POD.template_name, body=POD.template_body
+    )
+    assert "Use only a script written for template lifeherba_wellness_pod_studio." in text
+    assert "never send another template's script or its links" in text
 
 
 def test_real_questions_and_non_campaign_leads_search_as_asked() -> None:
