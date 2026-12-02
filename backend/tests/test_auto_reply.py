@@ -1,6 +1,6 @@
 from datetime import UTC, datetime, timedelta
 
-from app.domain.auto_reply import looks_like_auto_reply
+from app.domain.auto_reply import looks_like_auto_reply, looks_like_business_greeting
 
 NOW = datetime(2026, 11, 7, 15, 40, tzinfo=UTC)
 GREETING = "Welcome to TRY FOR WALK\n\nHow can we help you today?"
@@ -48,3 +48,52 @@ def test_seven_messages_in_ten_minutes_is_not() -> None:
 def test_empty_bodies_never_count_as_repeats() -> None:
     earlier = [(ago(1), None), (ago(2), "")]
     assert not looks_like_auto_reply("", earlier, now=NOW)
+
+
+# ---------------------------------------------------------------- greeting and away messages
+
+# Real automatic replies to the 2 Dec 2026 wellness centre campaign.
+AUTOMATIC = [
+    "Thank you for contacting Mishra Ayurvedic Aushadhi Bikri Kendra! Please let us know "
+    "how we can help you.",
+    "Thank you for your message. We're unavailable right now, but will respond as soon as "
+    "possible.",
+    "Hello, thank you for your message. We're not here right now, but will respond as soon "
+    "as we return.",
+    "Thank you for contacting Manovedh Foundation (counseling center)! \nType 1 for booking "
+    "appointment online",
+    "Greetings from the Mind and Manas counseling center, We are eager to assist you. This "
+    "is an automated message, and our team will call you back in 30 minutes.",
+]
+# Only automatic right after a campaign: a person could open the same way.
+OPENINGS = [
+    "Welcome to *Nirvaanam Pain Care Centre* 🙏\n\nWe specialize in pain management.",
+    "Welcome to Dr.Akshat's Physiotherapy Centre. We look forward to working with you.",
+    "welcome 🙏the fitness yoga classes can I help you 🤗 Recording for Yoga classes.",
+    "“Namaste 🙏\nIn session, response shortly.”",
+]
+PEOPLE = [
+    "Visit Social Media",
+    "Interested",
+    "Sir a jaaiye",
+    "What is the registration fee for my clinic?",
+    "Thank you, please share the registration link",
+    "Welcome! yes I want to list my centre, how much does it cost?",
+    "I'll get back to you tomorrow after discussing with my partner",
+]
+
+
+def test_automatic_replies_are_spotted_whenever_they_arrive() -> None:
+    for text in AUTOMATIC:
+        assert looks_like_business_greeting(text, first_reply_to_campaign=False), text
+
+
+def test_greeting_openings_count_only_right_after_a_campaign() -> None:
+    for text in OPENINGS:
+        assert looks_like_business_greeting(text, first_reply_to_campaign=True), text
+        assert not looks_like_business_greeting(text, first_reply_to_campaign=False), text
+
+
+def test_people_are_answered() -> None:
+    for text in PEOPLE:
+        assert not looks_like_business_greeting(text, first_reply_to_campaign=True), text

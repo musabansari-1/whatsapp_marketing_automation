@@ -58,3 +58,60 @@ def looks_like_auto_reply(
         if target and age <= REPEAT_WINDOW and _normalise(body or "") == target:
             repeats += 1
     return repeats >= REPEAT_THRESHOLD or burst >= BURST_THRESHOLD
+
+
+# ---------------------------------------------------------------- greeting and away messages
+
+# A WhatsApp Business greeting or away message: the business's phone answering the
+# campaign, not a person. On 2 December 2026 the wellness centre campaign got dozens
+# ("Thank you for contacting Mishra Ayurvedic…", "Welcome to *Nirvaanam Pain Care
+# Centre*", "We're unavailable right now…") and the assistant pitched each one.
+#
+# Phrases a person replying to a campaign does not write. Matched anywhere.
+_ALWAYS_AUTOMATED = re.compile(
+    r"thanks? (you )?for contacting"
+    r"|we(?:'|’)?re (?:currently )?(?:unavailable|not here|away|closed)"
+    r"|we are (?:currently )?(?:unavailable|not available|away|closed)"
+    r"|(?:will|we'll|we’ll) (?:respond|reply|get back to you) as soon as"
+    r"|this is an automated (?:message|reply|response)"
+    r"|auto[- ]?(?:matic )?reply"
+    r"|out of (?:the )?office"
+    r"|outside (?:our )?(?:business|working|office) hours"
+    r"|\btype [1-9]\b.{0,40}\bfor\b",
+    re.IGNORECASE,
+)
+# Openings a person might write too, so they count only as the first message right
+# after a campaign arrived, which is exactly when a greeting message fires.
+_GREETING_OPENING = re.compile(
+    r"^\W*(?:[\"“]?\s*)?(?:hari om,?\s*|namaste,?\s*|hello,?\s*|hi,?\s*)?"
+    r"(?:welcome\W*(?:to|the)\b|greetings from\b|thank you for (?:your message|reaching out|"
+    r"messaging|writing to)|thanks for (?:your message|reaching out|messaging))",
+    re.IGNORECASE,
+)
+_TEAM_WILL_ANSWER = re.compile(
+    r"(?:our|the) team will (?:get back|be with you|connect|call|contact|respond|reply)"
+    r"|will (?:shortly )?connect (?:with )?you|response shortly|get back to you shortly",
+    re.IGNORECASE,
+)
+
+#: A greeting message comes back within seconds; an away message within minutes.
+GREETING_WINDOW = timedelta(minutes=15)
+
+
+def looks_like_business_greeting(text: str, *, first_reply_to_campaign: bool) -> bool:
+    """Whether an inbound message is a business's automatic greeting or away message.
+
+    `first_reply_to_campaign` means a campaign reached the lead within
+    `GREETING_WINDOW` and the assistant has not answered anything since. A business
+    often sends two automatic messages at once (greeting, then away), so it is not
+    limited to the very first inbound message. Short replies (button taps, "yes",
+    "interested") are never treated as automated.
+    """
+    body = (text or "").strip()
+    if len(body) < 20:
+        return False
+    if _ALWAYS_AUTOMATED.search(body):
+        return True
+    if not first_reply_to_campaign:
+        return False
+    return bool(_GREETING_OPENING.search(body) or _TEAM_WILL_ANSWER.search(body))

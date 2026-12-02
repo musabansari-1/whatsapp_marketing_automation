@@ -284,3 +284,31 @@ def test_a_question_still_goes_to_the_model(
 
     assert llm.call_count == 1
     assert [sent.body for sent in whatsapp.sent_texts] == ["A registration pitch from the model."]
+
+
+def test_a_business_auto_reply_gets_no_answer(
+    env: tuple[FakeLLMProvider, FakeWhatsAppProvider],
+) -> None:
+    llm, whatsapp = env
+    message_id, _ = seed(
+        tap="Thank you for contacting Mishra Ayurvedic! Please let us know how we can help you."
+    )
+
+    result = run_turn(message_id)
+
+    assert result["result"] == "business_greeting"
+    assert whatsapp.sent_texts == []
+    assert llm.call_count == 0
+
+
+def test_a_welcome_long_after_the_campaign_is_answered(
+    env: tuple[FakeLLMProvider, FakeWhatsAppProvider],
+) -> None:
+    """The campaign went out two hours ago, so "Welcome to…" may well be a person."""
+    llm, whatsapp = env
+    message_id, _ = seed(tap="Welcome to our clinic, please tell me more about the app")
+
+    run_turn(message_id)
+
+    assert llm.call_count == 1
+    assert len(whatsapp.sent_texts) == 1
