@@ -96,15 +96,19 @@ async def process_inbound_webhook(task: TaskRequest) -> dict[str, int]:
     }
 
 
-async def _queue_conversation_turns(settings: Settings, message_ids: list[str]) -> int:
-    """Hand each stored customer message to the conversation handler (§9, §18)."""
-    if not message_ids:
+async def _queue_conversation_turns(settings: Settings, turns: list[dict[str, str]]) -> int:
+    """Hand each stored customer message to the conversation handler (§9, §18).
+
+    Each payload names the message, plus the message it answers when there is one.
+    """
+    if not turns:
         return 0
 
     queue = build_queue_provider(settings)
     queued = 0
 
-    for message_id in message_ids:
+    for payload in turns:
+        message_id = payload["message_id"]
         try:
             await queue.enqueue(
                 TaskRequest(
@@ -112,7 +116,7 @@ async def _queue_conversation_turns(settings: Settings, message_ids: list[str]) 
                     # Deterministic, so a redelivered webhook collapses into the same
                     # task rather than producing a second reply (§20).
                     task_id=f"turn-{message_id}",
-                    payload={"message_id": message_id},
+                    payload=payload,
                 )
             )
             queued += 1
@@ -142,7 +146,7 @@ async def _apply_statuses(session: Any, statuses: list[Any]) -> int:
 
 async def _apply_inbound(
     session: Any, settings: Settings, messages: list[Any]
-) -> tuple[int, int, list[str]]:
+) -> tuple[int, int, list[dict[str, str]]]:
     """Store customer messages, act on opt-outs, and report which need a reply.
 
     The IDs are returned rather than enqueued here because the rows are not committed
@@ -153,7 +157,7 @@ async def _apply_inbound(
     opt_outs = 0
     unroutable = 0
     blocked = 0
-    needs_reply: list[str] = []
+    needs_reply: list[dict[str, str]] = []
 
     for event in messages:
         # The receiving number decides the product, and nothing else does ([D40]). An
@@ -237,7 +241,10 @@ async def _apply_inbound(
             )
             continue
 
-        needs_reply.append(str(message.id))
+        turn = {"message_id": str(message.id)}
+        if event.context_message_id:
+            turn["context_message_id"] = event.context_message_id
+        needs_reply.append(turn)
 
     if unroutable:
         # Surfaced as a count as well as per-event warnings: a misconfigured number

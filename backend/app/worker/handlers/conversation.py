@@ -61,6 +61,7 @@ from app.domain.ai_config import (
 from app.domain.auto_reply import PAUSE as AUTO_REPLY_PAUSE
 from app.domain.auto_reply import REPEAT_WINDOW as AUTO_REPLY_LOOKBACK
 from app.domain.auto_reply import looks_like_auto_reply
+from app.domain.button_scripts import ButtonScript, find_script
 from app.domain.campaign import assert_header_media_available
 from app.domain.conversation import LeadStateError, can_transition_conversation
 from app.domain.conversion import (
@@ -376,6 +377,13 @@ async def process_conversation_turn(task: TaskRequest) -> dict[str, str | bool]:
             await _advance_to_responded(session, lead)
 
         campaign = await _last_campaign(session, lead.id, conversation.product_id)
+        # A button tap names the message it answers. That campaign is the one being
+        # answered, even when a newer campaign has reached the lead since.
+        answered = await _campaign_for_message(
+            session, task.payload.get("context_message_id"), conversation.product_id
+        )
+        if answered is not None:
+            campaign = answered
         if campaign is not None and campaign.segment_id != conversation.segment_id:
             # A newer campaign reached this lead under another segment: the reply answers
             # that campaign, so the exchange now runs under its segment (and its call to
@@ -394,6 +402,19 @@ async def process_conversation_turn(task: TaskRequest) -> dict[str, str | bool]:
                 history[-1:]
             )
         prompt = _history_messages(history)
+        # The tapped button's knowledge-base script goes out word for word, with no
+        # model in between to rewrite it or drop its links.
+        button_script = (
+            None
+            if campaign is None
+            else await _button_script(
+                session,
+                product_id=conversation.product_id,
+                segment_id=conversation.segment_id,
+                template_name=campaign.template_name,
+                label=message.body or "",
+            )
+        )
         conversation_id = conversation.id
         lead_id = lead.id
         lead_phone = lead.phone_e164
@@ -440,7 +461,9 @@ async def process_conversation_turn(task: TaskRequest) -> dict[str, str | bool]:
     # before starting the other only delayed the reply.
     _shown, retrieval = await asyncio.gather(
         _show_typing_indicator(settings, product_id, trigger_wamid),
-        _retrieve(
+        _no_retrieval()
+        if button_script is not None
+        else _retrieve(
             settings,
             _retrieval_query(question, campaign),
             product_id=product_id,
@@ -527,18 +550,30 @@ async def process_conversation_turn(task: TaskRequest) -> dict[str, str | bool]:
                 ),
             )
 
-            async with _typing_indicator_alive(settings, product_id, trigger_wamid):
-                outcome = await respond_to_customer(
-                    provider=provider,
-                    system_prompt=system_prompt,
-                    history=prompt,
-                    retrieval=retrieval,
-                    context=tool_context,
-                    fallback_message=ai_config.fallback_message,
-                    max_rounds=ai_config.max_tool_rounds,
-                    include_booking_tools=include_booking_tools,
-                    accept_reply_with_facts=settings.ai_accept_reply_with_facts,
+            if button_script is not None:
+                outcome = AgentOutcome(
+                    reply=button_script.text,
+                    model=BUTTON_SCRIPT_MODEL,
+                    retrieved_chunk_ids=[button_script.chunk_id],
                 )
+                logger.info(
+                    "conversation_button_script_sent",
+                    template_name=None if campaign is None else campaign.template_name,
+                    chunk_id=button_script.chunk_id,
+                )
+            else:
+                async with _typing_indicator_alive(settings, product_id, trigger_wamid):
+                    outcome = await respond_to_customer(
+                        provider=provider,
+                        system_prompt=system_prompt,
+                        history=prompt,
+                        retrieval=retrieval,
+                        context=tool_context,
+                        fallback_message=ai_config.fallback_message,
+                        max_rounds=ai_config.max_tool_rounds,
+                        include_booking_tools=include_booking_tools,
+                        accept_reply_with_facts=settings.ai_accept_reply_with_facts,
+                    )
             # Tools write through this session, so their effects are committed with
             # the turn rather than left dangling if the send fails.
             await session.commit()
@@ -974,6 +1009,67 @@ def _campaign_asks_to_register(campaign: LastCampaign) -> bool:
     one only offers quick replies. Meta's buttons are not stored, so the body decides.
     """
     return bool(_REGISTER.search(campaign.template_body or ""))
+
+
+# Recorded as the run's model when a button script went out with no model call.
+BUTTON_SCRIPT_MODEL = "kb-button-script"
+
+
+async def _campaign_for_message(
+    session: AsyncSession, provider_message_id: object, product_id: uuid.UUID
+) -> LastCampaign | None:
+    """The campaign whose message this reply answers, from WhatsApp's reply context."""
+    if not isinstance(provider_message_id, str) or not provider_message_id:
+        return None
+    row = (
+        await session.execute(
+            select(
+                WhatsAppTemplate.name,
+                WhatsAppTemplate.body_preview,
+                Campaign.segment_id,
+                CampaignRecipient.sent_at,
+            )
+            .join(Campaign, Campaign.template_id == WhatsAppTemplate.id)
+            .join(CampaignRecipient, CampaignRecipient.campaign_id == Campaign.id)
+            .where(
+                CampaignRecipient.provider_message_id == provider_message_id,
+                CampaignRecipient.sent_at.is_not(None),
+                Campaign.product_id == product_id,
+            )
+            .limit(1)
+        )
+    ).first()
+    return None if row is None else LastCampaign(row[0], row[1], row[2], row[3])
+
+
+async def _button_script(
+    session: AsyncSession,
+    *,
+    product_id: uuid.UUID,
+    segment_id: uuid.UUID | None,
+    template_name: str,
+    label: str,
+) -> ButtonScript | None:
+    """The knowledge-base script for this template's button, if the reply is a tap on one.
+
+    Best-effort: a lookup failure leaves the turn to the model rather than losing it.
+    """
+    if not label.strip():
+        return None
+    try:
+        # A savepoint, so a failed lookup cannot spoil the turn's transaction.
+        async with session.begin_nested():
+            chunks = await knowledge_repo.button_script_chunks(
+                session, product_id=product_id, segment_id=segment_id
+            )
+    except Exception as exc:  # noqa: BLE001 - the model path is the fallback
+        logger.warning("conversation_button_script_lookup_failed", error=str(exc))
+        return None
+    return find_script(chunks, template_name=template_name, label=label)
+
+
+async def _no_retrieval() -> RetrievalResult | None:
+    return None
 
 
 # Replies at most this long are taken as answers to the campaign (a button tap, "yes",

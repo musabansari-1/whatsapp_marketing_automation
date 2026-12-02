@@ -449,6 +449,37 @@ async def search_keyword(
     ]
 
 
+async def button_script_chunks(
+    session: AsyncSession,
+    *,
+    product_id: uuid.UUID,
+    segment_id: uuid.UUID | None = None,
+) -> list[tuple[str, str]]:
+    """(chunk id, content) of every eligible chunk that holds a button-script header.
+
+    Same product, segment and READY filters as `search`. No embedding filter: the
+    script is matched by its header text, not by similarity.
+    """
+    eligible_segment = (
+        KnowledgeBase.segment_id.is_(None)
+        if segment_id is None
+        else or_(KnowledgeBase.segment_id.is_(None), KnowledgeBase.segment_id == segment_id)
+    )
+    result = await session.execute(
+        select(KnowledgeChunk.id, KnowledgeChunk.content)
+        .join(KnowledgeDocument, KnowledgeChunk.document_id == KnowledgeDocument.id)
+        .join(KnowledgeBase, KnowledgeDocument.knowledge_base_id == KnowledgeBase.id)
+        .where(
+            KnowledgeBase.product_id == product_id,
+            eligible_segment,
+            KnowledgeDocument.status == DocumentStatus.READY,
+            KnowledgeChunk.content.ilike("%reply to the%button%"),
+        )
+        .order_by(KnowledgeDocument.created_at.desc(), KnowledgeChunk.chunk_index)
+    )
+    return [(str(row[0]), row[1]) for row in result.all()]
+
+
 async def count_chunks(session: AsyncSession, document_id: uuid.UUID) -> int:
     result = await session.execute(
         select(func.count())

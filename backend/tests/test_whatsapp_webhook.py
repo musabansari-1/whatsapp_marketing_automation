@@ -173,6 +173,20 @@ class TestInboundParsing:
 
         assert parse_webhook(payload).inbound[0].text == "STOP"
 
+    def test_a_button_reply_names_the_message_it_answers(self) -> None:
+        """The context id is the campaign message the button belongs to."""
+        payload = inbound_payload()
+        message = payload["entry"][0]["changes"][0]["value"]["messages"][0]  # type: ignore[index]
+        message["type"] = "button"
+        message["button"] = {"text": "Visit Social Media"}
+        message["context"] = {"from": "911140001234", "id": "wamid.campaign"}
+        del message["text"]
+
+        assert parse_webhook(payload).inbound[0].context_message_id == "wamid.campaign"
+
+    def test_a_plain_message_answers_nothing(self) -> None:
+        assert parse_webhook(inbound_payload()).inbound[0].context_message_id is None
+
     def test_an_interactive_reply_carries_its_title(self) -> None:
         payload = inbound_payload()
         message = payload["entry"][0]["changes"][0]["value"]["messages"][0]  # type: ignore[index]

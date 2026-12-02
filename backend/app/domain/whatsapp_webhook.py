@@ -41,6 +41,9 @@ class InboundMessageEvent:
     message_type: str
     profile_name: str | None = None
     phone_number_id: str | None = None
+    # The message this one answers. For a quick-reply tap that is the campaign message
+    # the button belongs to, which names the template even after newer campaigns.
+    context_message_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -247,7 +250,14 @@ def _parse_message(
         text=text,
         message_type=message_type,
         profile_name=profile_names.get(sender),
+        context_message_id=_context_message_id(raw),
     )
+
+
+def _context_message_id(raw: dict[str, Any]) -> str | None:
+    context = raw.get("context")
+    value = context.get("id") if isinstance(context, dict) else None
+    return value if isinstance(value, str) and value else None
 
 
 def _interactive_text(raw: dict[str, Any], message_type: str) -> str | None:
