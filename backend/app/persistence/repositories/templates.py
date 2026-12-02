@@ -162,7 +162,11 @@ async def list_owned(session: AsyncSession, *, product_id: uuid.UUID) -> Sequenc
     result = await session.execute(
         select(WhatsAppTemplate)
         .where(WhatsAppTemplate.product_id == product_id)
-        .order_by(WhatsAppTemplate.name, WhatsAppTemplate.language)
+        # Newest first, so the template just made is at the top of the list and of
+        # the campaign picker. Templates synced in one batch share a time: by name.
+        .order_by(
+            WhatsAppTemplate.created_at.desc(), WhatsAppTemplate.name, WhatsAppTemplate.language
+        )
     )
     return result.scalars().all()
 
@@ -190,7 +194,11 @@ async def list_unassigned(session: AsyncSession) -> Sequence[WhatsAppTemplate]:
     result = await session.execute(
         select(WhatsAppTemplate)
         .where(WhatsAppTemplate.product_id.is_(None))
-        .order_by(WhatsAppTemplate.name, WhatsAppTemplate.language)
+        # Newest first, so the template just made is at the top of the list and of
+        # the campaign picker. Templates synced in one batch share a time: by name.
+        .order_by(
+            WhatsAppTemplate.created_at.desc(), WhatsAppTemplate.name, WhatsAppTemplate.language
+        )
     )
     return result.scalars().all()
 
