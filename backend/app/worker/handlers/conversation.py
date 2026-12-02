@@ -58,9 +58,13 @@ from app.domain.ai_config import (
     with_lead_capture_guidance,
     with_lead_context,
 )
+from app.domain.auto_reply import (
+    GREETING_WINDOW,
+    looks_like_auto_reply,
+    looks_like_business_greeting,
+)
 from app.domain.auto_reply import PAUSE as AUTO_REPLY_PAUSE
 from app.domain.auto_reply import REPEAT_WINDOW as AUTO_REPLY_LOOKBACK
-from app.domain.auto_reply import looks_like_auto_reply
 from app.domain.button_scripts import ButtonScript, find_script
 from app.domain.campaign import assert_header_media_available
 from app.domain.conversation import LeadStateError, can_transition_conversation
@@ -288,6 +292,22 @@ async def process_conversation_turn(task: TaskRequest) -> dict[str, str | bool]:
             await session.commit()
             logger.info("conversation_turn_skipped", reason="ai_paused")
             return TurnOutcome("ai_paused", str(conversation.id)).as_dict()
+
+        # The campaign reached a business whose WhatsApp answered with its greeting or
+        # away message. Nobody wrote it, so nothing is sent back: answering pitches a
+        # machine and can start a loop. Recorded for the transcript; the lead stays
+        # where it was, because an automatic message is not a response.
+        if await _is_business_greeting(session, conversation, lead.id, message):
+            await conversation_repo.record_turn_once(
+                session,
+                conversation=conversation,
+                role=conversation_repo.ROLE_USER,
+                content=message.body or MEDIA_TURN_PLACEHOLDER,
+                message_id=message.id,
+            )
+            await session.commit()
+            logger.info("conversation_turn_skipped", reason="business_greeting")
+            return TurnOutcome("business_greeting", str(conversation.id)).as_dict()
 
         # The other side is a WhatsApp Business auto-reply answering every message the
         # assistant sends. Answering it again keeps the loop going, so the assistant
@@ -935,6 +955,31 @@ async def _is_auto_reply_loop(
     )
     earlier = [(row.created_at, row.body) for row in result]
     return looks_like_auto_reply(message.body or "", earlier, now=now)
+
+
+async def _is_business_greeting(
+    session: AsyncSession, conversation: Conversation, lead_id: uuid.UUID, message: Message
+) -> bool:
+    """Whether this inbound message is a business's automatic greeting or away message."""
+    body = message.body or ""
+    if not body.strip():
+        return False
+    first_reply_to_campaign = False
+    campaign = await _last_campaign(session, lead_id, conversation.product_id)
+    if campaign is not None and datetime.now(UTC) - campaign.sent_at <= GREETING_WINDOW:
+        answered_since = (
+            await session.execute(
+                select(
+                    exists().where(
+                        Message.conversation_id == conversation.id,
+                        Message.direction == MessageDirection.OUTBOUND,
+                        Message.created_at >= campaign.sent_at,
+                    )
+                )
+            )
+        ).scalar()
+        first_reply_to_campaign = not answered_since
+    return looks_like_business_greeting(body, first_reply_to_campaign=first_reply_to_campaign)
 
 
 async def _media_reply_sent_recently(
