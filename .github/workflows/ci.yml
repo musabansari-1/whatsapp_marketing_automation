@@ -198,11 +198,15 @@ jobs:
           cache-from: type=gha,scope=worker
           cache-to: type=gha,scope=worker,mode=max
 
-      - name: Verify the embedding model is baked in
-        # [D1]: the weights must be present in the image, not downloaded on a cold
-        # start. --network=none is what proves it.
+      - name: Verify the worker image is torch-free and boots
+        # Production embeds on Cloudflare Workers AI, so the default worker image must
+        # not carry PyTorch (that is the point: small image, fast cold start), and the
+        # worker app must still import without it.
         run: |
-          docker run --rm --network=none -e HF_HUB_OFFLINE=1 wa-worker:ci \
-            python -c "from sentence_transformers import SentenceTransformer; \
-            m = SentenceTransformer('BAAI/bge-small-en-v1.5'); \
-            print('dimension:', m.encode(['x']).shape[-1])"
+          docker run --rm --network=none wa-worker:ci python -c "\
+          import importlib.util as u; \
+          assert u.find_spec('torch') is None, 'torch is in the image'; \
+          assert u.find_spec('sentence_transformers') is None, 'sentence-transformers is in the image'; \
+          import app.worker.main; \
+          from app.integrations.embedding.cloudflare_workers_ai import CloudflareWorkersAIEmbeddingProvider; \
+          print('worker image OK')"
