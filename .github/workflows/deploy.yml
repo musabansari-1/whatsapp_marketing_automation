@@ -120,7 +120,15 @@ jobs:
           gcloud run jobs execute wa-migrate --region "$REGION" --wait
 
       - name: Deploy worker
-        run: gcloud run services update wa-worker --region "$REGION" --image "$REGISTRY/worker:$TAG" --quiet
+        # The embedding settings ride along with the image on purpose. The worker image
+        # has no PyTorch, so it must never run with EMBEDDING_PROVIDER left at
+        # local_sentence_transformer; setting both in one update makes them one revision.
+        # Re-applying unchanged values is a no-op.
+        run: |
+          gcloud run services update wa-worker --region "$REGION" --image "$REGISTRY/worker:$TAG" \
+            --update-env-vars EMBEDDING_PROVIDER=cloudflare \
+            --update-secrets CLOUDFLARE_ACCOUNT_ID=cloudflare-account-id:latest,CLOUDFLARE_AI_TOKEN=cloudflare-ai-token:latest \
+            --quiet
 
       - name: Deploy API
         run: gcloud run services update wa-api --region "$REGION" --image "$REGISTRY/api:$TAG" --quiet

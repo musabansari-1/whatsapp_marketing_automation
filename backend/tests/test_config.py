@@ -60,6 +60,24 @@ class TestModelIsNotHardCoded:
         settings = Settings()
         assert settings.openrouter_model == "vendor/cheap-model"
 
+    def test_cloudflare_embeddings_without_credentials_fail_fast(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("EMBEDDING_PROVIDER", "cloudflare")
+        with pytest.raises(ValueError, match="CLOUDFLARE_ACCOUNT_ID.*CLOUDFLARE_AI_TOKEN"):
+            Settings()
+
+    def test_cloudflare_embeddings_default_to_cls_pooling(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Workers AI defaults to mean pooling, which would not match stored vectors."""
+        monkeypatch.setenv("EMBEDDING_PROVIDER", "cloudflare")
+        monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "acct")
+        monkeypatch.setenv("CLOUDFLARE_AI_TOKEN", "token")
+        settings = Settings()
+        assert settings.cloudflare_embedding_pooling == "cls"
+        assert settings.embedding_model == "BAAI/bge-small-en-v1.5"
+
 
 class TestProviderConfigValidation:
     def test_meta_whatsapp_requires_credentials(self, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -36,6 +36,9 @@ from app.integrations.calendar.google_auth import (
 from app.integrations.crm import CRMProvider, FakeCRMProvider
 from app.integrations.crm.hubspot import HubSpotProvider
 from app.integrations.embedding import EmbeddingProvider, FakeEmbeddingProvider
+from app.integrations.embedding.cloudflare_workers_ai import (
+    CloudflareWorkersAIEmbeddingProvider,
+)
 from app.integrations.embedding.local_sentence_transformer import (
     LocalSentenceTransformerProvider,
 )
@@ -204,6 +207,21 @@ def build_embedding_provider(settings: Settings) -> EmbeddingProvider:
                 model_name=settings.embedding_model,
                 dimension=settings.embedding_dimension,
                 batch_size=settings.embedding_batch_size,
+            )
+        case EmbeddingProviderName.CLOUDFLARE:
+            # Same bge model, hosted: nothing to load, so nothing to warm up and no
+            # PyTorch in the image. Config validation guarantees both credentials.
+            provider = CloudflareWorkersAIEmbeddingProvider(
+                account_id=settings.cloudflare_account_id or "",
+                api_token=settings.cloudflare_ai_token.get_secret_value()
+                if settings.cloudflare_ai_token
+                else "",
+                model_id=settings.embedding_model,
+                dimension=settings.embedding_dimension,
+                cloudflare_model=settings.cloudflare_embedding_model,
+                pooling=settings.cloudflare_embedding_pooling,
+                batch_size=settings.embedding_batch_size,
+                timeout_seconds=settings.cloudflare_timeout_seconds,
             )
     _embedding_providers[key] = provider
     return provider

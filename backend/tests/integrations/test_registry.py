@@ -187,6 +187,23 @@ class TestFakeSelection:
         assert isinstance(provider, LocalSentenceTransformerProvider)
         assert provider._model is None  # noqa: SLF001 - laziness is the point
 
+    def test_the_cloudflare_embedding_provider_is_selectable(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from app.integrations.embedding.cloudflare_workers_ai import (
+            CloudflareWorkersAIEmbeddingProvider,
+        )
+
+        monkeypatch.setenv("EMBEDDING_PROVIDER", "cloudflare")
+        monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "acct")
+        monkeypatch.setenv("CLOUDFLARE_AI_TOKEN", "token")
+        provider = build_embedding_provider(Settings())
+
+        assert isinstance(provider, CloudflareWorkersAIEmbeddingProvider)
+        # The stored-vector label stays the model's own name: same bge, hosted.
+        assert provider.model_id == "BAAI/bge-small-en-v1.5"
+        assert provider.dimension == 384
+
 
 class TestCalendarAuthMode:
     """[D62]: which way the platform proves its identity to Google.
