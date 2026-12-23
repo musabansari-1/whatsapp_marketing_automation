@@ -1,10 +1,13 @@
 # Worker service image (Cloud Run).
 #
-# Separate from the API image because the two services scale independently and,
-# from Phase 8, differ substantially in size: the worker carries the local Sentence
-# Transformers model and PyTorch ([D1]) while the API stays slim.
+# Separate from the API image because the two services scale independently.
 #
-# Two things here are load-bearing for size and startup:
+# Production embeds on Cloudflare Workers AI (EMBEDDING_PROVIDER=cloudflare), so by
+# default this image carries no PyTorch and no model weights: it is small and a cold
+# start is seconds, which is what lets the worker scale to zero.
+#
+# Build with `--build-arg INSTALL_LOCAL_EMBEDDINGS=true` for the in-process provider
+# (EMBEDDING_PROVIDER=local_sentence_transformer). Then two things matter:
 #
 # 1. PyTorch is installed from the CPU wheel index (see `[tool.uv.sources]` in
 #    pyproject.toml). The default wheels bundle CUDA runtimes worth roughly 10 GB that
@@ -37,7 +40,12 @@ WORKDIR /app
 USER appuser
 
 COPY --chown=appuser:appuser pyproject.toml uv.lock ./
-RUN uv sync --frozen --no-dev --no-install-project
+ARG INSTALL_LOCAL_EMBEDDINGS=false
+RUN if [ "$INSTALL_LOCAL_EMBEDDINGS" = "true" ]; then \
+        uv sync --frozen --no-dev --no-install-project --extra local-embeddings; \
+    else \
+        uv sync --frozen --no-dev --no-install-project; \
+    fi
 
 ENV PATH="/app/.venv/bin:$PATH"
 
@@ -47,7 +55,9 @@ ENV HF_HOME=/app/.cache/huggingface \
     SENTENCE_TRANSFORMERS_HOME=/app/.cache/huggingface \
     HF_HUB_DISABLE_TELEMETRY=1
 ARG EMBEDDING_MODEL=BAAI/bge-small-en-v1.5
-RUN python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('${EMBEDDING_MODEL}')"
+RUN if [ "$INSTALL_LOCAL_EMBEDDINGS" = "true" ]; then \
+        python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('${EMBEDDING_MODEL}')"; \
+    fi
 
 COPY --chown=appuser:appuser alembic.ini ./
 COPY --chown=appuser:appuser alembic ./alembic

@@ -165,11 +165,13 @@ gcloud run jobs execute wa-migrate --region "$REGION" --project "$PROJECT_ID" --
 # 1b. After changing EMBEDDING_MODEL: re-encode every chunk not on the new model.
 # Idempotent; re-running converges. Retrieval sees a partial index while it runs,
 # so do this in a quiet window, then verify a product answers from knowledge.
-# Must run where the local embedding provider exists: the wa-migrate job uses the
-# API image (EMBEDDING_PROVIDER=fake), so override it, or run the CLI locally
-# against the database with EMBEDDING_PROVIDER=local_sentence_transformer.
+# The wa-migrate job runs the API image (EMBEDDING_PROVIDER=fake), so point it at
+# Cloudflare for this execution; it needs the same account id and token the worker has.
+# Not needed when switching between the local and Cloudflare providers: both run
+# bge-small-en-v1.5 with CLS pooling and produce the same vectors (cosine 1.0).
 gcloud run jobs execute wa-migrate --region "$REGION" --project "$PROJECT_ID" --wait \
-  --update-env-vars EMBEDDING_PROVIDER=local_sentence_transformer \
+  --update-env-vars EMBEDDING_PROVIDER=cloudflare,CLOUDFLARE_ACCOUNT_ID=<account id> \
+  --update-secrets CLOUDFLARE_AI_TOKEN=cloudflare-ai-token:latest \
   --args "run,python,-m,app.cli,re-embed-knowledge"
 # 2. Once only: copy Academicae's pre-Phase-27 environment configuration into its rows.
 #    Needs the retired variables in that execution's environment; --dry-run first.
@@ -204,7 +206,7 @@ a single credential exists — and turning a real one on is a visible, deliberat
 |---|---|---|---|
 | WhatsApp | `WHATSAPP_PROVIDER` | `meta` | Access token, verify token, App Secret ([D22]); each product's phone number ID and WABA ID are product configuration ([D40]) |
 | LLM | `LLM_PROVIDER` | `openrouter` | API key **and** `OPENROUTER_MODEL` ([D17]) |
-| Embedding | `EMBEDDING_PROVIDER` | `local_sentence_transformer` | Nothing — runs in-process, weights baked into the image ([D1]) |
+| Embedding | `EMBEDDING_PROVIDER` | `cloudflare` | `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_AI_TOKEN` (secret `cloudflare-ai-token`, a token with only *Workers AI: Read*). Same bge-small model, hosted, so the worker image has no PyTorch. `local_sentence_transformer` still works with an image built with `INSTALL_LOCAL_EMBEDDINGS=true` ([D1]) |
 | Calendar | `CALENDAR_PROVIDER` | `google` | OAuth client, refresh token ([D19]); each product's calendar ID is product configuration ([D43]) |
 | CRM | `CRM_PROVIDER` | `hubspot` | **Deferred ([D58]).** Leave `fake`: synchronization is skipped while more than one product exists |
 | Queue | `QUEUE_PROVIDER` | `cloud_tasks` | The queue — created by `setup-infrastructure.sh` |

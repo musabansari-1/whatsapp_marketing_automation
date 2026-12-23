@@ -21,16 +21,23 @@ dependencies = [
     "google-cloud-tasks>=2.24.0",
     "google-auth>=2.56.3",
     "google-cloud-secret-manager>=2.24.0",
-    "sentence-transformers>=6.0.0",
     "pypdf>=6.16.1",
-    # Declared directly, not left transitive, so [tool.uv.sources] can pin it to the
-    # CPU wheel index — uv applies sources only to direct dependencies.
-    "torch>=2.6",
     # The IANA timezone database. `zoneinfo` reads the system copy, which Windows
     # does not have at all and a slim container image is not guaranteed to carry —
     # so ZoneInfo("Asia/Kolkata") raises and §12 booking fails at runtime. Shipping
     # the data as a dependency makes the [D8] timezone setting work everywhere.
     "tzdata>=2025.1",
+]
+
+[project.optional-dependencies]
+# Only for EMBEDDING_PROVIDER=local_sentence_transformer. Production embeds on
+# Cloudflare Workers AI, so neither image installs these unless built with
+# INSTALL_LOCAL_EMBEDDINGS=true; `uv sync --extra local-embeddings` for local use.
+local-embeddings = [
+    "sentence-transformers>=6.0.0",
+    # Declared directly, not left transitive, so [tool.uv.sources] can pin it to the
+    # CPU wheel index — uv applies sources only to direct dependencies.
+    "torch>=2.6",
 ]
 
 [dependency-groups]

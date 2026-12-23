@@ -44,6 +44,7 @@ class LLMProviderName(StrEnum):
 class EmbeddingProviderName(StrEnum):
     FAKE = "fake"
     LOCAL_SENTENCE_TRANSFORMER = "local_sentence_transformer"
+    CLOUDFLARE = "cloudflare"
 
 
 class CalendarProviderName(StrEnum):
@@ -191,6 +192,20 @@ class Settings(BaseSettings):
     embedding_model: str = "BAAI/bge-small-en-v1.5"
     embedding_dimension: int = 384
     embedding_batch_size: int = 32
+
+    # Cloudflare Workers AI (EMBEDDING_PROVIDER=cloudflare). Runs the same bge-small
+    # model as the local provider, hosted, so the worker image carries no PyTorch or
+    # weights and a cold start no longer waits on a model load. CLS pooling is what
+    # sentence-transformers uses for bge; Workers AI defaults to mean pooling, whose
+    # vectors live in a different space from the ones already stored.
+    # EMBEDDING_MODEL stays the label written next to each vector: keep it at
+    # BAAI/bge-small-en-v1.5 while this serves the same model, or change it (and run
+    # re-embed-knowledge) when switching to a different one.
+    cloudflare_account_id: str | None = None
+    cloudflare_ai_token: SecretStr | None = None
+    cloudflare_embedding_model: str = "@cf/baai/bge-small-en-v1.5"
+    cloudflare_embedding_pooling: Literal["cls", "mean"] = "cls"
+    cloudflare_timeout_seconds: float = 15.0
 
     # ---------------------------------------------------------------- RAG [§11]
     # Chunk size is bounded by the embedding model's input window, not by taste:
@@ -485,6 +500,12 @@ class Settings(BaseSettings):
                 missing.append("OPENROUTER_API_KEY")
             if not self.openrouter_model:
                 missing.append("OPENROUTER_MODEL")
+
+        if self.embedding_provider is EmbeddingProviderName.CLOUDFLARE:
+            if not self.cloudflare_account_id:
+                missing.append("CLOUDFLARE_ACCOUNT_ID")
+            if not self.cloudflare_ai_token:
+                missing.append("CLOUDFLARE_AI_TOKEN")
 
         if self.whatsapp_provider is WhatsAppProviderName.META:
             if not self.whatsapp_access_token:
