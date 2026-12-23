@@ -170,7 +170,7 @@ gcloud run deploy "$WORKER_SERVICE" \
   --region "$REGION" --project "$PROJECT_ID" \
   --service-account "$WORKER_SA" \
   --no-allow-unauthenticated \
-  --memory 4Gi --cpu 2 --concurrency "${WORKER_CONCURRENCY:-3}" --timeout 900 \
+  --memory 2Gi --cpu 1 --concurrency "${WORKER_CONCURRENCY:-3}" --timeout 900 \
   --min-instances "${WORKER_MIN_INSTANCES:-1}" --max-instances "${WORKER_MAX_INSTANCES:-10}" \
   --update-env-vars "$(join "${common_env[@]}"),EMBEDDING_PROVIDER=${WORKER_EMBEDDING_PROVIDER},WORKER_BASE_URL=${WORKER_URL}" \
   --set-secrets "$(join "${common_secrets[@]}")"

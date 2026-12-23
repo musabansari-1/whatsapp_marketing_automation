@@ -49,15 +49,12 @@ WORKER_MAX_INSTANCES="${WORKER_MAX_INSTANCES:-10}"
 # queue waits reappear at volume.
 WORKER_CONCURRENCY="${WORKER_CONCURRENCY:-6}"
 
-# WORKER_MIN_INSTANCES defaults to 1. A worker instance starts empty and loads the
-# embedding model on first use, so a cold start is tens of seconds, while Cloud Tasks
-# retries a failed dispatch five times on a 2s→300s backoff and then *drops* the task.
-# A burst of customer messages that arrives while the worker is scaled to zero can
-# therefore 503 every dispatch of a turn before any instance is warm, stranding the
-# customer exactly once — the sweep cannot re-enqueue it either, because Cloud Tasks
-# keeps the dropped task's name reserved for an hour. One always-warm instance removes
-# the 503 path; the burst ceiling is WORKER_MAX_INSTANCES, not this floor.
-WORKER_MIN_INSTANCES="${WORKER_MIN_INSTANCES:-1}"
+# WORKER_MIN_INSTANCES defaults to 0. Embeddings run on Cloudflare Workers AI, so the
+# worker image carries no model and a cold start is ~5s (it was ~50s when the model was
+# loaded in-process). Cloud Run holds a request while an instance starts, and Cloud Tasks
+# retries a failed dispatch on a 2s->300s backoff, so a burst arriving at zero instances
+# is served, not dropped. Set it back to 1 if EMBEDDING_PROVIDER=local is ever used again.
+WORKER_MIN_INSTANCES="${WORKER_MIN_INSTANCES:-0}"
 
 
 # ---------------------------------------------------------------- environments
